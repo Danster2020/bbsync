@@ -9,6 +9,7 @@ Only listens on 127.0.0.1, so nothing is reachable from other machines.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -86,7 +87,9 @@ class Job:
             self.action, self.lines, self.exit_code = action, [], None
             self.seq += 1
             self.proc = subprocess.Popen(
-                args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
+                args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1,
+                text=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             )
             threading.Thread(target=self._pump, args=(self.proc, action), daemon=True).start()
             return None
@@ -134,6 +137,16 @@ def autosync_loop() -> None:
             continue
         if time.time() - (cfg.get("last_sync") or 0) >= hours * 3600:
             JOB.start("sync", cfg)
+
+
+def open_folder(path: Path) -> None:
+    """Show a folder in Finder / Explorer / the Linux file manager."""
+    if sys.platform == "win32":
+        os.startfile(path)  # noqa: S606
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -188,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/open":
             out = Path(load_config()["out"]).expanduser()
             out.mkdir(parents=True, exist_ok=True)
-            subprocess.Popen(["open", str(out)])
+            open_folder(out)
             return self._send(200, {"ok": True})
         self._send(404, {"error": "not found"})
 

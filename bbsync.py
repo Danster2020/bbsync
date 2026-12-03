@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -43,10 +44,27 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
+WINDOWS = os.name == "nt"
+# names Windows refuses as files/folders, whatever the extension
+RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
 def safe_name(name: str, limit: int = 120) -> str:
     name = html.unescape(name or "untitled")
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")
-    return (name or "untitled")[:limit]
+    name = (name or "untitled")[:limit].strip(" .") or "untitled"
+    if name.split(".")[0].upper() in RESERVED:
+        name = "_" + name
+    return name
+
+
+def fs(p: Path) -> Path:
+    """On Windows, use the \\\\?\\ prefix so deep course folders can pass the 260-character limit."""
+    if WINDOWS:
+        s = str(p.resolve())
+        if not s.startswith("\\\\?\\"):
+            return Path("\\\\?\\UNC\\" + s[2:] if s.startswith("\\\\") else "\\\\?\\" + s)
+    return p
 
 
 class Blackboard:
@@ -129,7 +147,7 @@ class Syncer:
         if not self.wanted(filename):
             return
         dest = dest_dir / filename
-        if key in self.manifest and Path(self.manifest[key]).exists():
+        if key in self.manifest and fs(Path(self.manifest[key])).exists():
             self.skipped += 1
             return
         if self.dry:
@@ -137,8 +155,8 @@ class Syncer:
             self.new += 1
             return
         try:
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            if dest.exists() and str(dest) not in self.manifest.values():
+            fs(dest_dir).mkdir(parents=True, exist_ok=True)
+            if fs(dest).exists() and str(dest) not in self.manifest.values():
                 dest = dest.with_name(f"{dest.stem} ({key[-6:]}){dest.suffix}")
             self.fetch_to_file(url, dest)
             self.manifest[key] = str(dest)
@@ -152,6 +170,7 @@ class Syncer:
 
     def fetch_to_file(self, url: str, dest: Path) -> None:
         """Stream to disk (big zips no longer sit in memory), with a polite pause and retries."""
+        dest = fs(dest)
         part = dest.with_name(dest.name + ".part")
         last_err: Exception | None = None
         for attempt in range(4):
@@ -240,6 +259,10 @@ def logged_in(bb: Blackboard) -> dict | None:
 
 
 def main() -> int:
+    # Windows consoles/pipes default to a legacy code page that can't print ↓ ✗ ▶ or å ä ö
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Download files from your Blackboard courses.")
     ap.add_argument("--url", required=True, help="Your Blackboard base URL, e.g. https://school.blackboard.com")
     ap.add_argument("--out", default=str(Path.home() / "Blackboard"), help="Download folder (default ~/Blackboard)")
