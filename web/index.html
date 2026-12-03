@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bbsync</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e3de;
+    --accent: #2f5bd3; --accent-text: #fff; --ok: #1f8a4c; --warn: #b5560b; --err: #c23030;
+    --log-bg: #fbfbf9; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --card: #1f1f1d; --text: #ecebe6; --muted: #9a9993; --line: #33332f;
+            --accent: #6d8ff0; --accent-text: #0e0e0d; --log-bg: #191918; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 18px 28px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); }
+  .pill { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.run { color: var(--accent); border-color: var(--accent); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.err { color: var(--err); border-color: var(--err); }
+  main { display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 20px 28px; max-width: 1300px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+  .card + .card { margin-top: 20px; }
+  .card h2 { font-size: 13px; margin: 0 0 12px; font-weight: 600; display: flex; align-items: center; }
+  .card h2 .act { margin-left: auto; font-weight: 400; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px;
+         background: var(--bg); color: var(--text); font: inherit; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  button { font: inherit; padding: 7px 13px; border-radius: 7px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.link { border: 0; background: none; padding: 0; color: var(--accent); }
+  .courses { max-height: 340px; overflow: auto; margin: 0 -6px; }
+  .course { display: flex; gap: 10px; align-items: flex-start; padding: 6px; border-radius: 6px; cursor: pointer; }
+  .course:hover { background: var(--bg); }
+  .course input { margin-top: 3px; }
+  .course .id { font-size: 12px; color: var(--muted); }
+  .empty { color: var(--muted); padding: 6px 0; }
+  .banner { display: none; margin-bottom: 14px; padding: 10px 12px; border-radius: 8px;
+            border: 1px solid var(--warn); color: var(--warn); }
+  .logcard { display: flex; flex-direction: column; min-height: 520px; }
+  #log { flex: 1; margin: 0; padding: 12px; background: var(--log-bg); border: 1px solid var(--line); border-radius: 8px;
+         font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow: auto; max-height: 70vh; }
+  #log .dl { color: var(--ok); } #log .fail { color: var(--err); } #log .course-h { font-weight: 700; margin-top: 6px; }
+  .stats { display: flex; gap: 18px; margin-bottom: 10px; color: var(--muted); font-size: 12px; }
+  .stats b { color: var(--text); font-size: 15px; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>bbsync</h1><span class="sub">Blackboard course downloader</span>
+  <span id="pill" class="pill">Idle</span>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>Settings</h2>
+      <div id="banner" class="banner">Your Blackboard session has expired or you haven't logged in yet. Click <b>Log in</b>.</div>
+      <label for="url">Blackboard URL</label>
+      <input id="url" type="text" placeholder="https://yourschool.blackboard.com" autocomplete="off">
+      <label for="out">Download folder</label>
+      <input id="out" type="text">
+      <label for="ext">File types</label>
+      <input id="ext" type="text" placeholder="All files — or e.g. pdf, pptx, docx">
+      <label for="auto">Auto-sync</label>
+      <select id="auto">
+        <option value="0">Off</option>
+        <option value="1">Every hour</option>
+        <option value="6">Every 6 hours</option>
+        <option value="24">Daily</option>
+      </select>
+      <div class="hint" id="lastSync">Auto-sync runs while this app is open.</div>
+      <div class="row">
+        <button id="btnLogin">Log in</button>
+        <button id="btnOpen">Open folder</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Courses <span class="act"><button class="link" id="btnList">Refresh</button></span></h2>
+      <div id="courses" class="courses"><div class="empty">Log in to load your courses.</div></div>
+      <div class="hint" id="selHint"></div>
+    </div>
+  </section>
+
+  <section class="card logcard">
+    <h2>Activity</h2>
+    <div class="stats">
+      <div><b id="sNew">–</b>downloaded</div>
+      <div><b id="sSkip">–</b>already had</div>
+      <div><b id="sFail">–</b>failed</div>
+    </div>
+    <pre id="log">Nothing run yet.</pre>
+    <div class="row">
+      <button class="primary" id="btnSync">Sync now</button>
+      <button id="btnDry">Preview (dry run)</button>
+      <button id="btnStop" disabled>Stop</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cfg = {}, seq = -1, since = 0, wasRunning = false, lastAction = null;
+let stats = { n: 0, s: 0, f: 0 };
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+function renderConfig() {
+  $("url").value = cfg.url || "";
+  $("out").value = cfg.out || "";
+  $("ext").value = cfg.ext || "";
+  $("auto").value = String(cfg.autosync_hours || 0);
+  $("lastSync").textContent = cfg.last_sync
+    ? "Last sync: " + new Date(cfg.last_sync * 1000).toLocaleString() + ". Auto-sync runs while this app is open."
+    : "Auto-sync runs while this app is open.";
+  renderCourses();
+}
+
+function renderCourses() {
+  const box = $("courses");
+  box.replaceChildren();
+  const list = cfg.courses || [];
+  if (!list.length) {
+    const d = document.createElement("div");
+    d.className = "empty"; d.textContent = "Log in to load your courses.";
+    box.append(d);
+  }
+  const sel = new Set(cfg.selected || []);
+  for (const c of list) {
+    const lab = document.createElement("label");
+    lab.className = "course";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = sel.has(c.courseId);
+    cb.onchange = () => {
+      cb.checked ? sel.add(c.courseId) : sel.delete(c.courseId);
+      save({ selected: [...sel] });
+      hint();
+    };
+    const txt = document.createElement("div");
+    const nm = document.createElement("div"); nm.textContent = c.name || c.courseId;
+    const id = document.createElement("div"); id.className = "id"; id.textContent = c.courseId;
+    txt.append(nm, id);
+    lab.append(cb, txt);
+    box.append(lab);
+  }
+  hint();
+}
+
+function hint() {
+  const n = (cfg.selected || []).length, total = (cfg.courses || []).length;
+  $("selHint").textContent = !total ? "" : n ? `${n} of ${total} selected — only these will sync.`
+                                             : "None ticked — all courses will sync.";
+}
+
+let saveTimer;
+function save(patch) {
+  Object.assign(cfg, patch);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => api("/api/config", patch).catch(e => alert(e.message)), 250);
+}
+$("url").oninput = e => save({ url: e.target.value.trim() });
+$("out").oninput = e => save({ out: e.target.value.trim() });
+$("ext").oninput = e => save({ ext: e.target.value.replace(/\s+/g, "") });
+$("auto").onchange = e => save({ autosync_hours: Number(e.target.value) });
+
+async function run(action) {
+  clearTimeout(saveTimer);
+  await api("/api/config", { url: cfg.url, out: cfg.out, ext: cfg.ext, selected: cfg.selected });
+  try { await api("/api/run", { action }); } catch (e) { alert(e.message); }
+  poll();
+}
+$("btnLogin").onclick = () => run("login");
+$("btnList").onclick = () => run("list");
+$("btnSync").onclick = () => run("sync");
+$("btnDry").onclick = () => run("dry");
+$("btnStop").onclick = () => api("/api/stop", {});
+$("btnOpen").onclick = () => api("/api/open", {});
+
+function appendLines(lines) {
+  const log = $("log");
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  for (const l of lines) {
+    const span = document.createElement("div");
+    if (/^\s*(↓|would download)/.test(l)) { span.className = "dl"; stats.n++; }
+    else if (/^\s*✗/.test(l)) { span.className = "fail"; stats.f++; }
+    else if (/^▶/.test(l)) span.className = "course-h";
+    const m = l.match(/^Done: (\d+) new, (\d+) already had, (\d+) failed/);
+    if (m) stats = { n: +m[1], s: +m[2], f: +m[3] };
+    span.textContent = l || " ";
+    log.append(span);
+  }
+  $("sNew").textContent = stats.n; $("sSkip").textContent = stats.s || "–"; $("sFail").textContent = stats.f;
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+
+const LABELS = { login: "Logging in", list: "Loading courses", sync: "Syncing", dry: "Previewing" };
+async function poll() {
+  let st;
+  try { st = await api("/api/status?since=" + since); } catch { return; }
+  if (st.seq !== seq) {
+    seq = st.seq; since = 0; stats = { n: 0, s: 0, f: 0 };
+    if (st.seq > 0) { $("log").replaceChildren(); st = await api("/api/status?since=0"); }
+  }
+  if (st.lines.length) appendLines(st.lines);
+  since = st.total;
+  lastAction = st.action;
+
+  const pill = $("pill");
+  for (const b of ["btnLogin", "btnList", "btnSync", "btnDry"]) $(b).disabled = st.running;
+  $("btnStop").disabled = !st.running;
+  if (st.running) { pill.className = "pill run"; pill.textContent = (LABELS[st.action] || "Working") + "…"; }
+  else if (st.exit_code === 0) { pill.className = "pill ok"; pill.textContent = "Done"; }
+  else if (st.exit_code === 2) { pill.className = "pill err"; pill.textContent = "Login needed"; }
+  else if (st.exit_code != null) { pill.className = "pill err"; pill.textContent = "Stopped / error"; }
+  else { pill.className = "pill"; pill.textContent = "Idle"; }
+  $("banner").style.display = (!st.running && st.exit_code === 2) ? "block" : "none";
+
+  if (wasRunning && !st.running) {           // job just finished → pick up new courses / last sync
+    cfg = await api("/api/config"); renderConfig();
+  }
+  wasRunning = st.running;
+}
+
+(async () => {
+  cfg = await api("/api/config");
+  renderConfig();
+  poll();
+  setInterval(poll, 800);
+})();
+</script>
+</body>
+</html>
